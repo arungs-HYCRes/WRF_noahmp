@@ -35,6 +35,7 @@ MODULES = \
 	module_data_cam_mam_asect.o \
 	module_cam_infnan.o \
 	$(PHYS_PLUS) \
+    module_bl_ysu_tr.o \
 	module_bl_ysu.o \
 	module_bl_shinhong.o \
 	module_bl_mrf.o \
@@ -68,6 +69,7 @@ MODULES = \
 	module_cu_g3.o \
 	module_cu_kf.o  \
 	module_cu_bmj.o \
+    module_cu_kfeta_tr.o \
 	module_cu_kfeta.o \
 	module_cu_mskf.o \
 	module_cu_tiedtke.o\
@@ -91,6 +93,7 @@ MODULES = \
 	module_mp_sbu_ylin.o  \
 	module_mp_wsm3.o \
 	module_mp_wsm5.o \
+    module_mp_wsm6_tr.o \
 	module_mp_wsm6.o \
 	module_mp_wsm6r.o \
 	module_mp_wsm7.o \
@@ -247,11 +250,13 @@ PHYSMMM_MODULES = \
 	physics_mmm/sf_sfclayrev.o \
 	physics_mmm/cu_ntiedtke.o \
 	physics_mmm/module_libmassv.o \
+	physics_mmm/mp_wsm6_tr.o \
 	physics_mmm/mp_wsm6.o \
 	physics_mmm/mp_wsm6_effectRad.o \
 	physics_mmm/mp_radar.o \
         physics_mmm/bl_gwdo.o \
-        physics_mmm/bl_ysu.o
+	physics_mmm/bl_ysu_tr.o \
+	physics_mmm/bl_ysu.o
 
 NOAHMP_MODULES = \
 	noahmp/drivers/wrf/NoahmpWRFinitMod.o \

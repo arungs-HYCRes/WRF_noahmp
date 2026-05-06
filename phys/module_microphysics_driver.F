@@ -47,6 +47,7 @@ SUBROUTINE microphysics_driver(                                          &
 #endif
 !======================                                   
                       ,qv_curr,qc_curr,qr_curr,qi_curr,qs_curr,qg_curr   &
+                      ,tr_qv_curr,tr_qc_curr,tr_qr_curr,tr_qi_curr,tr_qs_curr,tr_qg_curr  & ! gmm & dic
                       ,qic_curr,qip_curr,qid_curr &
                       ,qnic_curr,qnip_curr,qnid_curr &
                       ,qndrop_curr,qni_curr,qh_curr,qnh_curr             &
@@ -70,6 +71,7 @@ SUBROUTINE microphysics_driver(                                          &
                       ,f_qv,f_qc,f_qr,f_qi,f_qs,f_qg,f_qndrop,f_qni      &
                       ,f_qns,f_qnr,f_qng,f_qnc,f_qnn,f_qh,f_qnh          &
                       ,            f_qzr,f_qzi,f_qzs,f_qzg,f_qzh         &
+                      ,f_tr_qv,f_tr_qc,f_tr_qr,f_tr_qi,f_tr_qs,f_tr_qg   & ! gmm & dic
                       ,f_qvolg,f_qvolh                                   &
                       ,f_qic,f_qip,f_qid &
                       ,f_qnic,f_qnip,f_qnid &
@@ -100,10 +102,10 @@ SUBROUTINE microphysics_driver(                                          &
 !NUWRF JJS 20110525 ^^^^^
 !                     ,ccntype                                           & ! for mp_milbrandt2mom
                       ,u,v,w,z                                          &   
-                      ,rainnc,    rainncv                                &
-                      ,snownc,    snowncv                                &
+                      ,rainnc,    rainncv,  tr_rainnc                    & ! gmm & dic
+                      ,snownc,    snowncv,  tr_snownc                    & ! gmm & dic
                       ,hailnc,    hailncv                                &
-                      ,graupelnc, graupelncv                             &
+                      ,graupelnc, graupelncv,  tr_graupelnc              & ! gmm & dic
                       ,hail_maxk1, hail_max2d                            &
 #if ( WRF_CHEM == 1 )
                       ,rainprod, evapprod                                &
@@ -217,6 +219,7 @@ SUBROUTINE microphysics_driver(                                          &
    USE module_mp_sbu_ylin
    USE module_mp_wsm3
    USE module_mp_wsm5
+   USE module_mp_wsm6_tr !gmm & dic
    USE module_mp_wsm6
    USE module_mp_wsm6r, ONLY:wsm6r
    USE module_mp_wsm7
@@ -638,6 +641,7 @@ REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                        &
                   u,v,w, z, t8w                                       &
                  ,cldfra, cldfra_old, exch_h                      &
                  ,qv_curr,qc_curr,qr_curr,qi_curr,qs_curr,qg_curr &
+                 ,tr_qv_curr,tr_qc_curr,tr_qr_curr,tr_qi_curr,tr_qs_curr,tr_qg_curr & ! gmm & dic                 
                  ,qt_curr,qndrop_curr,qni_curr,qh_curr,qnh_curr   &
                  ,qns_curr,qnr_curr,qng_curr,qnn_curr,qnc_curr    &
                  ,qic_curr,qip_curr,qid_curr &
@@ -686,10 +690,13 @@ REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                        &
          OPTIONAL   ::                                            &
                                                            RAINNC &
                                                          ,RAINNCV &
+                                                         ,TR_RAINNC & ! gmm & dic
                                                           ,SNOWNC &
                                                          ,SNOWNCV &
+                                                         ,TR_SNOWNC & ! gmm & dic
                                                        ,GRAUPELNC &
                                                       ,GRAUPELNCV &
+                                                      ,TR_GRAUPELNC & ! gmm & dic
                                                           ,HAILNC &
                                                          ,HAILNCV &
 														 ,CLOUDNC &
@@ -727,6 +734,7 @@ REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                        &
                       ,f_qic,f_qip,f_qid &
                       ,f_qnic,f_qnip,f_qnid                                  &
                        ,f_qzi,f_qzs,f_qzg,f_qzh,f_qvolg,f_qvolh              &
+                       ,f_tr_qv,f_tr_qc,f_tr_qr,f_tr_qi,f_tr_qs,f_tr_qg      & ! gmm & dic
                        ,f_qrimef                                             &
                        ,f_qir,f_qib                                          & ! for P3
                        ,f_qi2,f_qni2,f_qir2,f_qib2                           & ! for P3
@@ -778,6 +786,7 @@ REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                        &
 
    INTEGER :: i,j,k,its,ite,jts,jte,ij,sz,n
    LOGICAL :: channel
+   LOGICAL :: flag_tr_qv, flag_tr_qc, flag_tr_qr, flag_tr_qi, flag_tr_qs, flag_tr_qg ! gmm & dic
    LOGICAL :: nssl_progn = .false.
    REAL    :: z0, z1, z2, w1, w2
 
@@ -816,7 +825,16 @@ REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                        &
    ELSE
      sz = 0
    ENDIF
+! gmm & dic: tracer
 
+  flag_tr_qv = .FALSE. ; IF ( PRESENT( F_TR_QV ) ) flag_tr_qv = F_TR_QV 
+  flag_tr_qc = .FALSE. ; IF ( PRESENT( F_TR_QC ) ) flag_tr_qc = F_TR_QC
+  flag_tr_qr = .FALSE. ; IF ( PRESENT( F_TR_QR ) ) flag_tr_qr = F_TR_QR
+  flag_tr_qi = .FALSE. ; IF ( PRESENT( F_TR_QI ) ) flag_tr_qi = F_TR_QI
+  flag_tr_qs = .FALSE. ; IF ( PRESENT( F_TR_QS ) ) flag_tr_qs = F_TR_QS
+  flag_tr_qg = .FALSE. ; IF ( PRESENT( F_TR_QG ) ) flag_tr_qg = F_TR_QG
+
+! gmm & dic
 ! set this to true to print out the global max/min for W on each time step.
    IF ( .false. ) THEN
       wmax = maxval( w(ips:ipe,kps:kpe,jps:jpe) )
@@ -2512,7 +2530,58 @@ REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                        &
                   PRESENT( QR_CURR ) .AND. PRESENT ( QI_CURR ) .AND.  &
                   PRESENT( QS_CURR ) .AND. PRESENT ( QG_CURR ) .AND.  &
                   PRESENT( RAINNC  ) .AND. PRESENT ( RAINNCV )  ) THEN
-             CALL wsm6(                                             &
+             IF(FLAG_TR_QV  .AND. FLAG_TR_QC .AND. FLAG_TR_QR .AND. &
+                FLAG_TR_QI  .AND. FLAG_TR_QS .AND. FLAG_TR_QG ) THEN
+             
+             CALL wsm6_tr(                                             &
+                  TH=th                                             &
+                 ,Q=qv_curr                                         &
+                 ,QC=qc_curr                                        &
+                 ,QR=qr_curr                                        &
+                 ,QI=qi_curr                                        &
+                 ,QS=qs_curr                                        &
+                 ,QG=qg_curr                                        &
+                 ,TR_Q=tr_qv_curr                                   & ! gmm & dic
+                 ,TR_QC=tr_qc_curr                                  & ! gmm & dic
+                 ,TR_QR=tr_qr_curr                                  & ! gmm & dic
+                 ,TR_QI=tr_qi_curr                                  & ! gmm & dic
+                 ,TR_QS=tr_qs_curr                                  & ! gmm & dic
+                 ,TR_QG=tr_qg_curr                                  & ! gmm & dic
+                 ,DEN=rho,PII=pi_phy,P=p,DELZ=dz8w                  &
+                 ,DELT=dt,G=g,CPD=cp,CPV=cpv                        &
+                 ,RD=r_d,RV=r_v,T0C=svpt0                           &
+                 ,EP1=ep_1, EP2=ep_2, QMIN=epsilon                  &
+                 ,XLS=xls, XLV0=xlv, XLF0=xlf                       &
+                 ,DEN0=rhoair0, DENR=rhowater                       &
+                 ,CLIQ=cliq,CICE=cice,PSAT=psat                     &
+                 ,RAIN=rainnc ,RAINNCV=rainncv ,TR_RAIN=tr_rainnc   & ! gmm & dic 
+                 ,SNOW=snownc ,SNOWNCV=snowncv,TR_SNOW=tr_snownc   & ! gmm & dic
+                 ,SR=sr                                             &
+                 ,REFL_10CM=refl_10cm                               &  ! added for radar reflectivity
+                 ,diagflag=diagflag                                 &  ! added for radar reflectivity
+                 ,do_radar_ref=do_radar_ref                         &  ! added for radar reflectivity
+                 ,GRAUPEL=graupelnc ,GRAUPELNCV=graupelncv,TR_GRAUPEL=tr_graupelnc  & ! gmm & dic
+                 ,has_reqc=has_reqc                                 &  ! for radiation +
+                 ,has_reqi=has_reqi                                 &
+                 ,has_reqs=has_reqs                                 &
+                 ,re_qc_bg=re_qc_bg,re_qi_bg=re_qi_bg               &
+                 ,re_qs_bg=re_qs_bg                                 &
+                 ,re_qc_max=re_qc_max,re_qi_max=re_qi_max           &
+                 ,re_qs_max=re_qs_max                               &
+                 ,re_cloud=re_cloud                                 &
+                 ,re_ice=re_ice                                     &
+                 ,re_snow=re_snow                                   &  ! for radiation -  
+                 ,errmsg=errmsg, errflg=errflg                      & 
+                 ,IDS=ids,IDE=ide, JDS=jds,JDE=jde, KDS=kds,KDE=kde &
+                 ,IMS=ims,IME=ime, JMS=jms,JME=jme, KMS=kms,KME=kme &
+                 ,ITS=its,ITE=ite, JTS=jts,JTE=jte, KTS=kts,KTE=kte &
+#if ( WRF_CHEM == 1 )
+                 ,WETSCAV_ON=config_flags%wetscav_onoff==1          &
+                 ,EVAPPROD=evapprod,RAINPROD=rainprod               &
+#endif
+                                                                    )
+             ELSE
+                  CALL wsm6(                                             &
                   TH=th                                             &
                  ,Q=qv_curr                                         &
                  ,QC=qc_curr                                        &
@@ -2553,6 +2622,7 @@ REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                        &
                  ,EVAPPROD=evapprod,RAINPROD=rainprod               &
 #endif
                                                                     )
+             ENDIF
              ELSE
                 CALL wrf_error_fatal ( 'arguments not present for calling wsm6' )
              ENDIF

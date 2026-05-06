@@ -135,6 +135,15 @@ CONTAINS
                , tpert2d,qpert2d,wpert2d,wsedl3d                     &
                , turbtype3d,smaw3d                                   &
                , fnm,fnp                                             &
+!gmm & dic: optional tracers for moisture from land ET
+                 ,tr_qv_curr, tr_qc_curr, tr_qr_curr                 &
+                 ,tr_qi_curr, tr_qs_curr, tr_qg_curr                 &
+                 ,rtrqvblten,rtrqcblten,rtrqiblten                   &
+             !  Optional moisture tracer flags
+                 ,f_tr_qv,f_tr_qc,f_tr_qr                            &
+                 ,f_tr_qi,f_tr_qs,f_tr_qg                            &
+                 ,trqfx                                              &
+ !gmm & dic               
 ! variables required for camuwpbl scheme (optional)               
                ,qnc_curr,f_qnc,qni_curr,f_qni,rqniblten              &
                ,IS_CAMMGMP_USED                                      &
@@ -188,6 +197,7 @@ CONTAINS
 
    USE module_bl_myjpbl
    USE module_bl_qnsepbl
+   USE module_bl_ysu_tr !gmm & dic
    USE module_bl_ysu
    USE module_bl_shinhong
    USE module_bl_mrf
@@ -721,6 +731,28 @@ CONTAINS
                      ,qnc_curr,qni_curr                          & !used in CAMUWPBL
                      ,rqvblten,rqcblten,rqrblten                 &
                      ,rqiblten,rqsblten,rqgblten,rqniblten         !rqniblten  used in CAMUWPBL
+ !gmm & dic: same as above but for the corresponding tracers
+   LOGICAL, INTENT(IN), OPTIONAL ::                             &
+                                                      f_tr_qv      &
+                                                     ,f_tr_qc      &
+                                                     ,f_tr_qr      &
+                                                     ,f_tr_qi      &
+                                                     ,f_tr_qs      &
+                                                     ,f_tr_qg
+
+   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),                 &
+         OPTIONAL, INTENT(INOUT) ::                              &
+                      ! optional moisture tracers
+                      ! 2 time levels; if only one then use CURR  
+                      tr_qv_curr, tr_qc_curr, tr_qr_curr                  &
+                     ,tr_qi_curr, tr_qs_curr, tr_qg_curr                  &
+                     ,rtrqvblten,rtrqcblten,rtrqiblten
+
+   REAL,       DIMENSION( ims:ime, jms:jme )                    , &
+               OPTIONAL                                         , &
+               INTENT(INOUT)    ::                           TRQFX
+ !gmm & dic
+
 
    REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) ::   & !local: added for MYNN
                       rqncblten,rqnwfablten,rqnifablten,rqnbcablten
@@ -840,6 +872,7 @@ CONTAINS
    LOGICAL :: flag_myjsfc
    LOGICAL :: flag_qv, flag_qc, flag_qr, flag_qi, flag_qs, flag_qg, &
               flag_qnc,flag_qni, flag_qnwfa, flag_qnifa, flag_qnbca
+   LOGICAL :: flag_tr_qv, flag_tr_qc, flag_tr_qr, flag_tr_qi, flag_tr_qs, flag_tr_qg !gmm & dic
    CHARACTER*256 :: message
    REAL    :: next_bl_time
    LOGICAL :: run_param , doing_adapt_dt , decided
@@ -892,7 +925,16 @@ CONTAINS
   flag_qnwfa = .FALSE. ; IF ( PRESENT( F_QNWFA ) ) flag_qnwfa = F_QNWFA
   flag_qnifa = .FALSE. ; IF ( PRESENT( F_QNIFA ) ) flag_qnifa = F_QNIFA
   flag_qnbca = .FALSE. ; IF ( PRESENT( F_QNBCA ) ) flag_qnbca = F_QNBCA
+ !gmm & dic: tracer
 
+  flag_tr_qv = .FALSE. ; IF ( PRESENT( F_TR_QV ) ) flag_tr_qv = F_TR_QV
+  flag_tr_qc = .FALSE. ; IF ( PRESENT( F_TR_QC ) ) flag_tr_qc = F_TR_QC
+  flag_tr_qr = .FALSE. ; IF ( PRESENT( F_TR_QR ) ) flag_tr_qr = F_TR_QR
+  flag_tr_qi = .FALSE. ; IF ( PRESENT( F_TR_QI ) ) flag_tr_qi = F_TR_QI
+  flag_tr_qs = .FALSE. ; IF ( PRESENT( F_TR_QS ) ) flag_tr_qs = F_TR_QS
+  flag_tr_qg = .FALSE. ; IF ( PRESENT( F_TR_QG ) ) flag_tr_qg = F_TR_QG
+
+ !gmm & dic
   if (bl_pbl_physics .eq. 0) return
 
 ! RAINBL in mm (Accumulation between PBL calls)
@@ -1063,6 +1105,26 @@ CONTAINS
                RQNIBLTEN(I,K,J)=0.
             ENDDO
          ENDIF
+ !gmm & dic: tracers
+         IF (flag_TR_QV .AND. PRESENT(RTRQVBLTEN) ) THEN
+            DO k=kts,min(kte+1,kde)
+               RTRQVBLTEN(I,K,J)=0.
+            ENDDO
+         ENDIF
+         IF (flag_TR_QC .AND. PRESENT(RTRQCBLTEN) ) THEN
+            DO k=kts,min(kte+1,kde)
+               RTRQCBLTEN(I,K,J)=0.
+            ENDDO
+         ENDIF
+
+         IF (flag_TR_QI .AND. PRESENT(RTRQIBLTEN) ) THEN
+            DO k=kts,min(kte+1,kde)
+               RTRQIBLTEN(I,K,J)=0.
+            ENDDO
+         ENDIF
+
+ ! gmm & dic
+
       ENDDO
       ENDDO
 
@@ -1224,8 +1286,51 @@ CONTAINS
                 PRESENT( rqvblten ) .AND. PRESENT( rqcblten ) .AND. &
                 PRESENT( rqiblten )                           .AND. &
                 PRESENT( hol      ) ) THEN
-!
-             CALL ysu(                                              &
+! gmm & dic: call the routine for tracers first
+             IF(FLAG_TR_QV  .AND. FLAG_TR_QC .AND. FLAG_TR_QI) THEN
+             CALL ysu_tr(                                              &
+               U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
+              ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
+              ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy                       &
+              ,TR_QV3D=tr_qv_curr,TR_QC3D=tr_qc_curr                &
+              ,TR_QI3D=tr_qi_curr                                   &
+              ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
+              ,RTHBLTEN=rthblten,RQVBLTEN=rqvblten                  &
+              ,RQCBLTEN=rqcblten,RQIBLTEN=rqiblten                  &
+              ,FLAG_QI=flag_qi,FLAG_QC=flag_qc                      &
+              ,RTRQVBLTEN=rtrqvblten                                &
+              ,RTRQCBLTEN=rtrqcblten,RTRQIBLTEN=rtrqiblten          &
+              ,CP=cp,G=g,ROVCP=rcp,RD=r_D,ROVG=rovg                 &
+              ,DZ8W=dz8w,XLV=XLV,RV=r_v,PSFC=PSFC                   &
+              ,ZNT=znt,UST=ust,HPBL=pblh                            &
+              ,PSIM=fm,PSIH=fhh,XLAND=xland                         &
+              ,HFX=hfx,QFX=qfx,TRQFX=trqfx                          &
+              ,U10=u10,V10=v10                                      &
+              ,UOCE=uoce,VOCE=voce                                  &
+! paj
+              ,CTOPO=ctopo,CTOPO2=ctopo2                            &
+              ,YSU_TOPDOWN_PBLMIX=ysu_topdown_pblmix                &
+              ,WSPD=wspd,BR=br,DT=dtbl,KPBL2D=kpbl                  &
+              ,EP1=ep_1,EP2=ep_2,KARMAN=karman                      &
+              ,EXCH_H=exch_h,EXCH_M=exch_m                          &
+              ,RTHRATEN=RTHRATEN                                    &
+! for multilayer UCM
+              ,IDIFF=idiff,FLAG_BEP=flag_bep,FRC_URB2D=frc_urb2d    &
+              ,A_U_BEP=a_u_bep,A_V_BEP=a_v_bep,A_T_BEP=a_t_bep      &
+              ,A_Q_BEP=a_q_bep                                      &
+              ,A_E_BEP=a_e_bep,B_U_BEP=b_u_bep,B_V_BEP=b_v_bep      &
+              ,B_T_BEP=b_t_bep,B_Q_BEP=b_q_bep                      &
+              ,B_E_BEP=b_e_bep,DLG_BEP=dlg_bep                      &
+              ,DL_U_BEP=dl_u_bep,SF_BEP=sf_bep,VL_BEP=vl_bep        &
+! for grims shallow convection with ysupbl
+              ,WSTAR=wstar,DELTA=delta                              &
+              ,errmsg=errmsg,errflg=errflg                          &
+              ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde      &
+              ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme      &
+              ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      &
+                                                                   )
+             ELSE
+              CALL ysu(                                              &
                U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy                       &
@@ -1262,6 +1367,7 @@ CONTAINS
               ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme      &
               ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      &
                                                                    )
+             ENDIF                                                                                
 !
 ! FASDAS
 !

@@ -19,7 +19,7 @@ CONTAINS
                      ,cudtacttime                                     & 
                      ,ccldfra,convcld,qcconv,qiconv                   &
                      ,bmj_rad_feedback                                & 
-                     ,rainc,raincv,pratec,nca                         &
+                     ,rainc,tr_rainc,raincv,pratec,tr_pratec,nca      & ! gmm & dic
                      ,cldfra_dp,cldfra_sh                             &
                      ,udr_kf,ddr_kf,uer_kf,der_kf,timec_kf,kf_edrates & !kf_edrates
                      ,QC_CU,QI_CU                                     &
@@ -76,6 +76,9 @@ CONTAINS
                      ,qi_curr, qs_curr, qg_curr                       & 
                      ,qv_prev, qc_prev, qr_prev                       & 
                      ,qi_prev, qs_prev, qg_prev                       &
+                     ! gmm & dic: optional ET tracers
+                     ,tr_qv_curr, tr_qc_curr, tr_qr_curr              &
+                     ,tr_qi_curr, tr_qs_curr, tr_qg_curr              &
                  ! Optional arguments for GD scheme
                      ,apr_gr,apr_w,apr_mc,apr_st,apr_as,apr_capma     &
                      ,apr_capme,apr_capmi,edt_out,clos_choice         &
@@ -115,12 +118,17 @@ CONTAINS
                      ,rqvblten,rqvften                                &
                      ,rucuten,rvcuten                                 &
                      ,rthcuten,rthraten,rthblten,rthften              &
+                     ,rtrqvcuten,rtrqccuten,rtrqrcuten                &     !gmm & dic
+                     ,rtrqicuten,rtrqscuten,rtrqgcuten                &     !gmm & dic
                      ,mommix,store_rand                               &
 ! Optional variables for tiedtke scheme - add by ZCX&YQW 
                      ,znu                                             &
                  ! Optional moisture tracer flags 
                      ,f_qv,f_qc,f_qr                                  &
                      ,f_qi,f_qs,f_qg                                  &
+                     ! gmm & dic: optional moisture tracer flags 
+                     ,f_tr_qv,f_tr_qc,f_tr_qr                         &
+                     ,f_tr_qi,f_tr_qs,f_tr_qg                         &
                      ,CFU1,CFD1,DFU1,EFU1,DFD1,EFD1,f_flux            &
                  ! Optional trigger function activation variable
                      ,kfeta_trigger                                   &
@@ -181,6 +189,7 @@ CONTAINS
 #endif
 #endif
    USE module_domain    , ONLY: domain
+   USE module_cu_kfeta_tr  , ONLY : kf_eta_cps_tr !gmm & dic
    USE module_cu_kfeta  , ONLY : kf_eta_cps
 #if (EM_CORE==1)
    USE module_cu_mskf   , ONLY : mskf_cps
@@ -494,6 +503,7 @@ CONTAINS
 
    REAL, DIMENSION( ims:ime , jms:jme ),                         &
           INTENT(INOUT) ::                                RAINC  &
+                                                    ,  TR_RAINC  &  ! gmm & dic          
                                                     ,    RAINCV  &
                                                     ,       NCA  & 
                                                     ,      HTOP  & 
@@ -509,6 +519,7 @@ CONTAINS
 
    REAL, DIMENSION( ims:ime , jms:jme ),INTENT(INOUT),OPTIONAL :: &
         PRATEC,MAVAIL,PBLH,PSFC,TSK,TPERT2D,UST,HFX,QFX
+   REAL, DIMENSION( ims:ime , jms:jme ),INTENT(INOUT),OPTIONAL :: TR_PRATEC    !gmm & dic
    REAL, DIMENSION( ims:ime , jms:jme ),INTENT(INOUT)          :: &
                                                       HPBL_HOLD
 !ckay
@@ -516,6 +527,7 @@ CONTAINS
          OPTIONAL, INTENT(INOUT) ::                         ZOL
 
    REAL, DIMENSION( ims:ime , jms:jme ) :: tmppratec
+   REAL, DIMENSION( ims:ime , jms:jme ) :: tr_tmppratec                 ! gmm & dic
                                                     
    INTEGER, DIMENSION( ims:ime , jms:jme ),                      &
                     INTENT(IN) ::                          KPBL
@@ -570,11 +582,15 @@ CONTAINS
                       ! 2 time levels; if only one then use CURR
                       qv_curr, qc_curr, qr_curr                  &
                      ,qi_curr, qs_curr, qg_curr                  & 
+                     ,tr_qv_curr, tr_qc_curr, tr_qr_curr         &  ! gmm & dic
+                     ,tr_qi_curr, tr_qs_curr, tr_qg_curr         &  ! gmm & dic 
                      ,qv_prev, qc_prev, qr_prev                  & 
                      ,qi_prev, qs_prev, qg_prev                  &
                       ! optional moisture and other tendencies
                      ,rqvcuten,rqccuten,rqrcuten                 &
                      ,rqicuten,rqscuten,rqgcuten                 &
+                     ,rtrqvcuten,rtrqccuten,rtrqrcuten           &  ! gmm & dic
+                     ,rtrqicuten,rtrqscuten,rtrqgcuten           &  ! gmm & dic
                      ,rqcncuten,rqincuten                        &
                      ,rqvblten,rqvften                           &
                      ,rthraten,rthblten                          &
@@ -701,6 +717,15 @@ CONTAINS
                                                      ,f_qi      &
                                                      ,f_qs      &
                                                      ,f_qg
+   ! gmm & dic: tracers 
+   LOGICAL, INTENT(IN), OPTIONAL ::                             &
+                                                      f_tr_qv   &
+                                                     ,f_tr_qc   &
+                                                     ,f_tr_qr   &
+                                                     ,f_tr_qi   &
+                                                     ,f_tr_qs   &
+                                                     ,f_tr_qg
+
    LOGICAL, INTENT(IN), OPTIONAL ::                   f_flux
 
 !beka - random pattern  arrays, if not existing, set to zero
@@ -728,6 +753,7 @@ CONTAINS
    INTEGER :: i,j,k,its,ite,jts,jte,ij,trigger_kf,dx_factor_nsas
    logical :: l_flux
    LOGICAL :: decided , run_param , doing_adapt_dt
+   LOGICAL :: flag_tr_qv, flag_tr_qc, flag_tr_qr, flag_tr_qi, flag_tr_qs, flag_tr_qg ! gmm & dic
 
 #if (EM_CORE == 1)
    INTEGER,  INTENT(IN)        :: alevsiz_cu, num_months, no_src_types_cu 
@@ -783,6 +809,17 @@ CONTAINS
    else
       tmppratec(:,:) = 0.
    end if
+   
+   ! gmm & dic: tracer
+
+   if ( PRESENT ( tr_pratec ) ) then  !tracer
+      tr_tmppratec(:,:) = tr_pratec(:,:)
+   else
+      tr_tmppratec(:,:) = 0.
+   end if
+
+! gmm & dic
+
 
    if (.not. PRESENT(kfeta_trigger)) then
       trigger_kf = 1
@@ -885,6 +922,17 @@ CONTAINS
       ENDDO
       !$OMP END PARALLEL DO
       endif
+      
+      ! gmm & dic: tracer
+
+  flag_tr_qv = .FALSE. ; IF ( PRESENT( F_TR_QV ) ) flag_tr_qv = F_TR_QV
+  flag_tr_qc = .FALSE. ; IF ( PRESENT( F_TR_QC ) ) flag_tr_qc = F_TR_QC
+  flag_tr_qr = .FALSE. ; IF ( PRESENT( F_TR_QR ) ) flag_tr_qr = F_TR_QR
+  flag_tr_qi = .FALSE. ; IF ( PRESENT( F_TR_QI ) ) flag_tr_qi = F_TR_QI
+  flag_tr_qs = .FALSE. ; IF ( PRESENT( F_TR_QS ) ) flag_tr_qs = F_TR_QS
+  flag_tr_qg = .FALSE. ; IF ( PRESENT( F_TR_QG ) ) flag_tr_qg = F_TR_QG
+
+! gmm & dic
 
       IF ( cu_physics == G3SCHEME .OR.  cu_physics == GFSCHEME .OR.     &
            cu_physics == KFETASCHEME .OR. cu_physics == MSKFSCHEME) THEN 
@@ -1013,6 +1061,51 @@ CONTAINS
                                                                 )
 
      CASE (KFETASCHEME)
+     IF(FLAG_TR_QV  .AND. FLAG_TR_QC .AND. FLAG_TR_QI) THEN ! gmm & dic
+          CALL wrf_debug(100,'in kf_eta_cps_tr')
+          CALL KF_ETA_CPS_tr(                                      &
+                U=u ,V=v ,TH=th ,T=t ,W=w ,RHO=rho              &
+               ,CUDT=cudt_pass                                  &
+               ,ADAPT_STEP_FLAG=adapt_step_flag_pass            &
+               ,RAINCV=raincv, PRATEC=tmppratec, NCA=nca        &
+               ,DZ8W=dz8w                                       &
+               ,PCPS=p, PI=pi ,W0AVG=W0AVG                      &
+               ,CUTOP=HTOP,CUBOT=HBOT                           &
+               ,XLV0=XLV0 ,XLV1=XLV1 ,XLS0=XLS0 ,XLS1=XLS1      &
+               ,CP=CP ,R=R_d ,G=G ,EP1=EP_1 ,EP2=EP_2           &
+               ,SVP1=SVP1 ,SVP2=SVP2 ,SVP3=SVP3 ,SVPT0=SVPT0    &
+               ,DT=dt ,KTAU=itimestep ,DX=dx                    &
+               ,STEPCU=stepcu                                   &
+               ,CU_ACT_FLAG=cu_act_flag ,WARM_RAIN=warm_rain    &
+               ,QV=qv_curr                                      &
+               ,SHALL=shall                                     & !BSINGH - For WRFCuP scheme added "shall"
+               ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde &
+               ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme &
+               ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte &
+               ,trigger=trigger_kf                              &
+              ! optionals
+               ,RTHCUTEN=rthcuten                               &
+               ,RQVCUTEN=rqvcuten ,RQCCUTEN=rqccuten            &
+               ,RQRCUTEN=rqrcuten ,RQICUTEN=rqicuten            &
+               ,RQSCUTEN=rqscuten, RQVFTEN=RQVFTEN              &
+               ,F_QV=f_qv,F_QC=f_qc,F_QR=f_qr                   &
+               ,F_QI=f_qi,F_QS=f_qs                             &
+               ! variables for tracers
+               ,TR_PRATEC=tr_tmppratec                          &
+               ,TR_QV=tr_qv_curr                                &
+               ,RTRQVCUTEN=rtrqvcuten ,RTRQCCUTEN=rtrqccuten    &
+               ,RTRQRCUTEN=rtrqrcuten ,RTRQICUTEN=rtrqicuten    &
+               ,RTRQSCUTEN=rtrqscuten                           &
+               ,F_TR_QV=f_tr_qv,F_TR_QC=f_tr_qc,F_TR_QR=f_tr_qr &
+               ,F_TR_QI=f_tr_qi,F_TR_QS=f_tr_qs                 &
+              ! tracers end
+               ,CLDFRA_DP_KF=cldfra_dp                          & ! ckay for sub-grid cloud
+               ,CLDFRA_SH_KF=cldfra_sh                          &
+               ,QC_KF=QC_CU,QI_KF=QI_CU                         &
+               ,UDR_KF=udr_kf,DDR_KF=ddr_kf                     & !kf_edrates
+               ,UER_KF=uer_kf,DER_KF=der_kf                     & 
+               ,TIMEC_KF=timec_kf,KF_EDRATES=kf_edrates         ) 
+     ELSE
           CALL wrf_debug(100,'in kf_eta_cps')
           CALL KF_ETA_CPS(                                      &
                 U=u ,V=v ,TH=th ,T=t ,W=w ,RHO=rho              &
@@ -1047,6 +1140,8 @@ CONTAINS
                ,UDR_KF=udr_kf,DDR_KF=ddr_kf                     & !kf_edrates
                ,UER_KF=uer_kf,DER_KF=der_kf                     & 
                ,TIMEC_KF=timec_kf,KF_EDRATES=kf_edrates         ) 
+               
+     ENDIF
 #if (EM_CORE==1)
      CASE (MSKFSCHEME)
           CALL wrf_debug(100,'in mskf_cps_mp')
@@ -1659,6 +1754,10 @@ CONTAINS
 
    if (PRESENT(PRATEC)) then
       pratec(:,:) = tmppratec(:,:)
+   endif
+   
+   if (PRESENT(TR_PRATEC)) then   ! gmm & dic
+      tr_pratec(:,:) = tr_tmppratec(:,:)
    endif
 
    ! Copy cudtacttime back if necessary

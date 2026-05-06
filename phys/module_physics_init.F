@@ -33,11 +33,14 @@ CONTAINS
                          RUCUTEN, RVCUTEN,                       &
                          RTHCUTEN, RQVCUTEN, RQRCUTEN,           &
                          RQCCUTEN, RQSCUTEN, RQICUTEN,           &
+                         RTRQVCUTEN, RTRQRCUTEN,                 &   ! gmm & dic: tracer
+                         RTRQCCUTEN, RTRQSCUTEN, RTRQICUTEN,     &   ! gmm & dic: tracer
                          RUSHTEN,  RVSHTEN,  RTHSHTEN,           &
                          RQVSHTEN, RQRSHTEN, RQCSHTEN,           &
                          RQSSHTEN, RQISHTEN, RQGSHTEN,           &
                          RUBLTEN,RVBLTEN,RTHBLTEN,               &
                          RQVBLTEN,RQCBLTEN,RQIBLTEN,             &
+                         RTRQVBLTEN,RTRQCBLTEN,RTRQIBLTEN,       &   ! gmm & dic: tracer
                          RTHRATEN,RTHRATENLW,RTHRATENSW,         &
                          this_is_an_ideal_run,                   &
 #if ( EM_CORE == 1 )
@@ -50,6 +53,7 @@ CONTAINS
                          STEPBL,STEPRA,STEPCU,                   &
                          W0AVG, RAINNC, RAINC, RAINCV, RAINNCV,  &
                          SNOWNC, SNOWNCV, GRAUPELNC, GRAUPELNCV, &
+                         TR_RAINNC, TR_RAINC,TR_SNOWNC,TR_GRAUPELNC, &  ! gmm & dic: tracer
                          z_at_q, inv_dens, qnwfa2d, qnbca2d,     & ! G. Thompson
                          scalar, num_sc,                         & ! G. Thompson
                          re_cloud, re_ice, re_snow,              & ! G. Thompson
@@ -274,6 +278,7 @@ CONTAINS
                          ,G_URB2D_mosaic,RN_URB2D_mosaic                                                      & ! danli mosaic 
                          ,TS_URB2D_mosaic                                                                     & ! danli mosaic 
                          ,TS_RUL2D_mosaic                                                                     & ! danli mosaic
+                         ,trmask                               & ! gmm & dic: land mask for ET source for tracers
                          ,irr_rand_field,irr_ph,irr_freq                                                      &
 #if ( EM_CORE == 1 )
                          ,QR_CU,QS_CU,NC_CU,NI_CU,NR_CU,NS_CU,CCN_CU              & ! TWG
@@ -438,6 +443,11 @@ CONTAINS
              RQSCUTEN, RQICUTEN,                                       &
              RUSHTEN, RVSHTEN, RTHSHTEN, RQVSHTEN, RQRSHTEN, RQCSHTEN, &
              RQSSHTEN, RQISHTEN, RQGSHTEN
+             
+! gmm & dic: tracer
+   REAL,     DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(OUT) :: &
+             RTRQVCUTEN, RTRQRCUTEN, RTRQCCUTEN, RTRQSCUTEN, RTRQICUTEN
+             
 #if ( EM_CORE == 1 )
    !BSINGH - For WRFCuP scheme
    REAL,     DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(INOUT) :: &
@@ -466,6 +476,10 @@ CONTAINS
    REAL,     DIMENSION(ims:ime,jms:jme), INTENT(INOUT) :: qnwfa2d, qnbca2d       !  G. Thompson
    INTEGER,  INTENT(IN) :: num_sc                                                !  G. Thompson
    REAL,     DIMENSION(ims:ime,kms:kme,jms:jme,num_sc), INTENT(INOUT) :: scalar  !  G. Thompson
+   
+   ! gmm & dic: tracer
+   REAL,     DIMENSION( ims:ime , jms:jme ) , INTENT(OUT) ::           &
+             TR_RAINNC, TR_RAINC, TR_SNOWNC, TR_GRAUPELNC
 
    REAL,     DIMENSION( ims:ime , jms:jme ) , INTENT(OUT) :: CLDEFI, NCA
 
@@ -479,6 +493,11 @@ CONTAINS
 
   REAL,     DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(INOUT) ::    & !BSINGH(PNNL)- should be declared inout
              RUBLTEN,RVBLTEN,RTHBLTEN,RQVBLTEN,RQCBLTEN,RQIBLTEN,EXCH_H,TKE_PBL
+             
+  ! gmm & dic: tracer
+   REAL,     DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(OUT) ::    &
+             RTRQVBLTEN,RTRQCBLTEN,RTRQIBLTEN
+             
   REAL,     DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(INOUT), OPTIONAL :: QKE,pek,pep
 
   REAL,     DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(OUT), OPTIONAL :: &
@@ -867,6 +886,10 @@ CONTAINS
 ! WA 2/22/11
    REAL,OPTIONAL, DIMENSION( ims:ime , jms:jme ) , &
           INTENT(OUT) ::    wm_temf
+   
+! gmm & dic
+   REAL, DIMENSION( ims:ime , jms:jme ), INTENT(OUT) :: trmask
+! gmm & dic
 
    REAL, OPTIONAL, DIMENSION( ims:ime , jms:jme ) , &
           INTENT(  OUT) ::    pblmax, clddpthb, cldtopb, rainsh, rainshvb, &
@@ -1405,6 +1428,18 @@ CHARACTER(LEN=8) :: name
                 ims, ime, jms, jme, kms, kme,                       &
                 its, ite, jts, jte, kts, kte                       )
    ENDIF
+! gmm & dic: if tracing ET moisture, inicialize terrain mask to select the
+! source area and tendencies
+
+    !IF(config_flags%tracer_opt == 3)THEN
+    !   CALL tracer_mask_init(id,XLAND,XLAT,XLONG,TRMASK,               &
+    !                       RTRQVBLTEN,RTRQCBLTEN,RTRQIBLTEN,           &
+    !                       RTRQVCUTEN, RTRQRCUTEN,                     &
+    !                       RTRQCCUTEN, RTRQSCUTEN, RTRQICUTEN,         &
+    !                       ids, ide, jds, jde, kds, kde,               &
+    !                       ims, ime, jms, jme, kms, kme,               &
+    !                       its, ite, jts, jte, kts, kte               )
+    !ENDIF
 
   ENDIF !}
 
@@ -1483,7 +1518,7 @@ CHARACTER(LEN=8) :: name
 
    CALL wrf_debug ( 200 , 'module_start: phy_init: Before call to bl_init' )
    CALL bl_init(STEPBL,BLDT,DT,RUBLTEN,RVBLTEN,RTHBLTEN,        &
-                RQVBLTEN,RQCBLTEN,RQIBLTEN,TSK,TMN,             &
+                RQVBLTEN,RQCBLTEN,RQIBLTEN,RTRQVBLTEN,RTRQCBLTEN,RTRQIBLTEN,TSK,TMN,& ! gmm & dic
                 config_flags,restart,UST,LOWLYR,TSLB,ZS,DZS,    &
                 num_soil_layers,TKE_PBL,mfshconv,pek,pep,       &
                 massflux_EDKF, entr_EDKF, detr_EDKF, & 
@@ -1664,7 +1699,8 @@ CHARACTER(LEN=8) :: name
 
    CALL cu_init(DX,STEPCU,CUDT,DT,RUCUTEN,RVCUTEN,RTHCUTEN,     &
                 RQVCUTEN,RQRCUTEN,RQCCUTEN,RQSCUTEN,RQICUTEN,   &
-                NCA,RAINC,RAINCV,W0AVG,config_flags,restart,    &
+                RTRQVCUTEN, RTRQCCUTEN, RTRQRCUTEN, RTRQICUTEN, RTRQSCUTEN, & ! gmm & dic
+                NCA,RAINC,RAINCV,TR_RAINC,W0AVG,config_flags,restart,    &! gmm & dic
                 CLDEFI,LOWLYR,                                  &
                 MASS_FLUX,RTHFTEN,RQVFTEN,                      &
 #if ( EM_CORE == 1 )
@@ -1704,7 +1740,7 @@ CHARACTER(LEN=8) :: name
 
    CALL wrf_debug ( 200 , 'module_start: phy_init: Before call to mp_init' )
 
-   CALL mp_init(RAINNC,SNOWNC,GRAUPELNC,config_flags,restart,warm_rain,          &
+   CALL mp_init(RAINNC,TR_RAINNC,SNOWNC,TR_SNOWNC,GRAUPELNC,TR_GRAUPELNC,config_flags,restart,warm_rain,          &! gmm & dic
                 adv_moist_cond,                                 &
                 MPDT, DT, DX, DY, LOWLYR,                       &
                 F_ICE_PHY,F_RAIN_PHY,F_RIMEF_PHY,               &
@@ -2529,7 +2565,7 @@ CHARACTER(LEN=8) :: name
    END SUBROUTINE ra_init
 
    SUBROUTINE bl_init(STEPBL,BLDT,DT,RUBLTEN,RVBLTEN,RTHBLTEN,  &
-                RQVBLTEN,RQCBLTEN,RQIBLTEN,TSK,TMN,             &
+                RQVBLTEN,RQCBLTEN,RQIBLTEN,RTRQVBLTEN,RTRQCBLTEN,RTRQIBLTEN,TSK,TMN,             &
                 config_flags,restart,UST,LOWLYR,TSLB,ZS,DZS,    &
                 num_soil_layers,TKE_PBL,mfshconv,pek,pep,       &
                 massflux_EDKF, entr_EDKF, detr_EDKF, & 
@@ -2707,6 +2743,7 @@ CHARACTER(LEN=8) :: name
    USE sf_sfclayrev
    USE module_sf_slab
    USE module_sf_pxsfclay
+   USE module_bl_ysu_tr ! gmm & dic
    USE module_bl_ysu
    USE module_bl_shinhong
    USE module_bl_mrf
@@ -2835,6 +2872,9 @@ CHARACTER(LEN=8) :: name
                                                           RQVBLTEN, &
                                                           RQCBLTEN, &
                                                           RQIBLTEN, &
+                                                        RTRQVBLTEN, &
+                                                        RTRQCBLTEN, &
+                                                        RTRQIBLTEN, &
                                                           TKE_PBL
 
    REAL,     DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(INOUT), OPTIONAL :: QKE, pek, pep
@@ -4054,7 +4094,8 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
 !==================================================================
    SUBROUTINE cu_init(DX,STEPCU,CUDT,DT,RUCUTEN,RVCUTEN,RTHCUTEN,  &
                       RQVCUTEN,RQRCUTEN,RQCCUTEN,RQSCUTEN,RQICUTEN,&
-                      NCA,RAINC,RAINCV,W0AVG,config_flags,restart, &
+                      RTRQVCUTEN, RTRQCCUTEN, RTRQRCUTEN, RTRQICUTEN, RTRQSCUTEN, & ! gmm & dic
+                      NCA,RAINC,RAINCV,TR_RAINC,W0AVG,config_flags,restart, &
                       CLDEFI,LOWLYR,                               &
                       MASS_FLUX, RTHFTEN, RQVFTEN,                 &
 #if ( EM_CORE == 1 )
@@ -4075,6 +4116,7 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
                       RQCNCUTEN,RQINCUTEN)
 !------------------------------------------------------------------
    USE module_cu_kf
+   USE module_cu_kfeta_tr ! gmm & dic
    USE module_cu_kfeta
    USE module_cu_mskf
    USE MODULE_CU_BMJ
@@ -4110,7 +4152,8 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
 
    REAL ,   DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(INOUT) ::    &    
             RUCUTEN, RVCUTEN, RTHCUTEN, RQVCUTEN, RQCCUTEN,                &
-            RQRCUTEN, RQICUTEN, RQSCUTEN
+            RQRCUTEN, RQICUTEN, RQSCUTEN,                                  &
+            RTRQVCUTEN, RTRQCCUTEN, RTRQRCUTEN, RTRQICUTEN, RTRQSCUTEN     ! gmm & dic: tracer
 #if ( EM_CORE == 1 )
    !BSINGH - For WRFCuP Scheme
    REAL ,   DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(INOUT) ::    &    
@@ -4128,6 +4171,8 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
             RTHFTEN, RQVFTEN
 
    REAL ,   DIMENSION( ims:ime , jms:jme ), INTENT(OUT):: RAINC, RAINCV
+   
+   REAL ,   DIMENSION( ims:ime , jms:jme ), INTENT(OUT):: TR_RAINC   ! gmm & dic: tracer
 
    REAL ,   DIMENSION( ims:ime , jms:jme ), INTENT(OUT):: CLDEFI
 #if ( EM_CORE == 1 )
@@ -4166,6 +4211,7 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
      DO i=its,itf
         RAINC(i,j)=0.
         RAINCV(i,j)=0.
+        TR_RAINC(i,j)=0.! gmm & dic
      ENDDO
      ENDDO
    ENDIF
@@ -4191,7 +4237,18 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
                       its, ite, jts, jte, kts, kte                )
 
      CASE (KFETASCHEME)
-          CALL kf_eta_init(RTHCUTEN,RQVCUTEN,RQCCUTEN,RQRCUTEN,   &
+     IF(config_flags%tracer_opt == 4)THEN ! gmm & dic
+          CALL kf_eta_init_tr(RTHCUTEN,RQVCUTEN,RQCCUTEN,RQRCUTEN,   &
+                       RQICUTEN,RQSCUTEN,RTRQVCUTEN,RTRQCCUTEN,       &
+                       RTRQRCUTEN,RTRQICUTEN,RTRQSCUTEN,              &
+                       NCA,W0AVG,P_QI,P_QS,P_QI_TR,P_QS_TR,           &
+                       SVP1,SVP2,SVP3,SVPT0,                          &
+                       PARAM_FIRST_SCALAR,restart,allowed_to_read,    &
+                       ids, ide, jds, jde, kds, kde,                  &
+                       ims, ime, jms, jme, kms, kme,                  &
+                       its, ite, jts, jte, kts, kte                   )
+     ELSE
+      CALL kf_eta_init(RTHCUTEN,RQVCUTEN,RQCCUTEN,RQRCUTEN,   &
                       RQICUTEN,RQSCUTEN,NCA,W0AVG,P_QI,P_QS,      &
                       SVP1,SVP2,SVP3,SVPT0,                       &
                       PARAM_FIRST_SCALAR,restart,                 &
@@ -4199,6 +4256,7 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
                       ids, ide, jds, jde, kds, kde,               &
                       ims, ime, jms, jme, kms, kme,               &
                       its, ite, jts, jte, kts, kte                )
+     ENDIF
 
 #if ( EM_CORE == 1 )
      CASE (MSKFSCHEME)
@@ -4494,7 +4552,7 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
    END SUBROUTINE shcu_init
 
 !==================================================================
-   SUBROUTINE mp_init(RAINNC,SNOWNC,GRAUPELNC,config_flags,restart,warm_rain,      &
+   SUBROUTINE mp_init(RAINNC,TR_RAINNC,SNOWNC,TR_SNOWNC,GRAUPELNC,TR_GRAUPELNC,config_flags,restart,warm_rain,      &
                       adv_moist_cond,                             &
                       MPDT, DT, DX, DY, LOWLYR,                   & ! for eta mp
                       F_ICE_PHY,F_RAIN_PHY,F_RIMEF_PHY,           & ! for eta mp
@@ -4516,6 +4574,7 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
    USE module_mp_rcon
    USE module_mp_wsm3
    USE module_mp_wsm5
+   USE mp_wsm6_tr ! gmm & dic
    USE mp_wsm6
    USE module_mp_wsm7
    USE module_mp_etanew
@@ -4564,7 +4623,7 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
                                   its, ite, jts, jte, kts, kte
 
    INTEGER , DIMENSION( ims:ime , jms:jme ) ,INTENT(INOUT)  :: LOWLYR
-   REAL,     DIMENSION( ims:ime , jms:jme ) , INTENT(INOUT) :: RAINNC,SNOWNC,GRAUPELNC
+   REAL,     DIMENSION( ims:ime , jms:jme ) , INTENT(INOUT) :: RAINNC,TR_RAINNC,SNOWNC,TR_SNOWNC,GRAUPELNC,TR_GRAUPELNC ! gmm & dic
    REAL,     DIMENSION( ims:ime , kms:kme, jms:jme ) , INTENT(INOUT) :: &
                                   F_ICE_PHY,F_RAIN_PHY,F_RIMEF_PHY
 #if ( EM_CORE == 1 )
@@ -4607,6 +4666,9 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
         RAINNC(i,j) = 0.
         SNOWNC(i,j) = 0.
         GRAUPELNC(i,j) = 0.
+        TR_RAINNC(i,j) = 0.   ! gmm & dic
+        TR_SNOWNC(i,j) = 0.   ! gmm & dic
+        TR_GRAUPELNC(i,j) = 0. ! gmm & dic
      ENDDO
      ENDDO
    ENDIF
@@ -4624,7 +4686,11 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
      CASE (WSM5SCHEME)
           CALL wsm5init(rhoair0,rhowater,rhosnow,cliq,cpv, allowed_to_read )
      CASE (WSM6SCHEME)
+     IF(config_flags%tracer_opt == 4)then ! gmm & dic
+          CALL mp_wsm6_init_tr(rhoair0,rhowater,rhosnow,cliq,cpv,config_flags%hail_opt,errmsg,errflg)
+     ELSE
           CALL mp_wsm6_init(rhoair0,rhowater,rhosnow,cliq,cpv,config_flags%hail_opt,errmsg,errflg)
+     ENDIF
      CASE (WSM7SCHEME)
           CALL wsm7init(rhoair0,rhowater,rhosnow,cliq,cpv, allowed_to_read )
      CASE (ETAMPNEW)
